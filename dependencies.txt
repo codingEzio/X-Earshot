@@ -1,0 +1,6 @@
+# Bluetooth protocol for QC Ultra Headphones (2nd Gen), MIT.
+pybmap @ git+https://github.com/aaronsb/bosectl.git@d712d959030cb283b15459878fdf49427c96b400#subdirectory=python
+# Native IOBluetooth bridge and runtime dependencies, MIT.
+pyobjc-core==13.1
+pyobjc-framework-Cocoa==13.1
+pyobjc-framework-IOBluetooth==13.1

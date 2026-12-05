@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+resources="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+python="${X_EARSHOT_PYTHON:-}"
+if [ -z "$python" ]; then
+    for candidate in /opt/homebrew/opt/python@3.14/bin/python3.14 /usr/local/opt/python@3.14/bin/python3.14; do
+        if [ -x "$candidate" ]; then
+            python="$candidate"
+            break
+        fi
+    done
+fi
+if [ -z "$python" ] || [ ! -x "$python" ]; then
+    echo 'Install Homebrew Python 3.14 or set X_EARSHOT_PYTHON to its executable.' >&2
+    exit 1
+fi
+exec "$python" -I -S -B -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_path(sys.argv.pop(1), run_name="__main__")' "$resources/Python" "$resources/control.py" "$@"
