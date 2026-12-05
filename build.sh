@@ -8,11 +8,6 @@ for tool in uv rsvg-convert swiftc iconutil; do
         exit 1
     fi
 done
-python="${X_EARSHOT_PYTHON:-$(command -v python3.14 || true)}"
-if [ -z "$python" ] || ! "$python" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 14))'; then
-    printf '%s\n' 'Put Python 3.14 on PATH or set X_EARSHOT_PYTHON.' >&2
-    exit 1
-fi
 
 style="${1:-default}"
 case "$style" in
@@ -26,6 +21,19 @@ trap 'rm -rf -- "$staging"' EXIT
 app="$staging/X-Earshot.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/Python" "$staging/Earshot.iconset"
+
+if [ -n "${X_EARSHOT_RUNTIME_ARCHIVE:-}" ]; then
+    runtime="$resources/Runtime"
+    mkdir "$runtime"
+    tar -xzf "$X_EARSHOT_RUNTIME_ARCHIVE" -C "$runtime" --strip-components=1
+    python="$runtime/bin/python3.14"
+else
+    python="${X_EARSHOT_PYTHON:-$(command -v python3.14 || true)}"
+fi
+if [ -z "$python" ] || ! "$python" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 14))'; then
+    printf '%s\n' 'Put Python 3.14 on PATH or set X_EARSHOT_PYTHON.' >&2
+    exit 1
+fi
 
 # Keep the editable artwork square. Apply the macOS icon inset only here.
 "$python" - "$style" "$staging/AppIcon.svg" <<'PY'
@@ -49,14 +57,22 @@ done
 iconutil -c icns "$staging/Earshot.iconset" -o "$resources/Earshot.icns"
 
 uv --no-config pip install --python "$python" --target "$resources/Python" -r dependencies.txt
+cp -R Sources/Locales/*.lproj "$resources/"
 cp Sources/Info.plist "$app/Contents/Info.plist"
 cp Sources/control.py LICENSE THIRD-PARTY-pybmap.txt "$resources/"
 install -m 755 Sources/x-earshot "$resources/x-earshot"
 swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library Sources/BoseControls.swift -o "$app/Contents/MacOS/BoseControls"
 plutil -lint "$app/Contents/Info.plist"
+if [ -n "${X_EARSHOT_RUNTIME_ARCHIVE:-}" ]; then
+    find "$runtime" -name __pycache__ -type d -prune -exec rm -rf {} +
+fi
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-X_EARSHOT_PYTHON="$python" "$resources/x-earshot" --help >/dev/null
+if [ -n "${X_EARSHOT_RUNTIME_ARCHIVE:-}" ]; then
+    "$resources/x-earshot" --help >/dev/null
+else
+    X_EARSHOT_PYTHON="$python" "$resources/x-earshot" --help >/dev/null
+fi
 
 # Refresh only the build output after checks pass.
 result="$PWD/build/X-Earshot.app"

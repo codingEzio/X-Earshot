@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+private func localized(_ key: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: key, table: nil)
+}
+
 struct HeadphoneState: Decodable {
     let mode: String
     let modeIndex: Int
@@ -14,7 +18,7 @@ private enum ControlError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .command(let message): message
+        case .command(let message): localized(message)
         }
     }
 }
@@ -83,7 +87,7 @@ final class Controls: ObservableObject {
 
 struct ControlsView: View {
     @StateObject var model = Controls()
-    private let bandNames = ["Bass", "Mid", "Treble"]
+    private let bandNames = ["Bass", "Mid", "Treble"].map(localized)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -137,10 +141,11 @@ struct ControlsView: View {
     }
 
     private var connectionStatus: String {
-        if model.busy { return model.state == nil ? "Connecting…" : "Updating…" }
-        if model.error != nil { return "Refresh to read current settings" }
-        if let state = model.state { return state.modeIndex < 2 ? "Connected" : state.mode }
-        return "Connecting…"
+        if model.busy { return localized(model.state == nil ? "Connecting…" : "Updating…") }
+        if model.error != nil { return localized("Refresh to read current settings") }
+        if let state = model.state { let preset = state.modeIndex < 4 || state.modeIndex == 255
+            return preset ? localized(state.modeIndex < 2 ? "Connected" : state.mode) : state.mode }
+        return localized("Connecting…")
     }
 
     private func soundControls(_ state: HeadphoneState) -> some View {
@@ -160,9 +165,9 @@ struct ControlsView: View {
                     Button("Apply Level") { model.run(["noise", String(model.noise)]) }
                         .disabled(!state.noiseActive || model.noise == state.noise)
                 }
-                level("Level", value: $model.noise, range: 0...10, signed: false)
+                level(localized("Level"), value: $model.noise, range: 0...10, signed: false)
                     .disabled(!state.noiseActive)
-                Text(state.noiseActive ? "0 More ambient · 10 Maximum ANC" : "Select Quiet to adjust the level.")
+                Text(localized(state.noiseActive ? "0 More ambient · 10 Maximum ANC" : "Select Quiet to adjust the level."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 56)
@@ -191,12 +196,12 @@ struct ControlsView: View {
         Button {
             if !selected { model.run([command]) }
         } label: {
-            Label(title, systemImage: selected ? "checkmark.circle.fill" : "circle")
+            Label(localized(title), systemImage: selected ? "checkmark.circle.fill" : "circle")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(command == "aware" ? "Hear your surroundings" : "Use maximum noise cancellation")
+        .help(localized(command == "aware" ? "Hear your surroundings" : "Use maximum noise cancellation"))
     }
 
     private func level(_ label: String, value: Binding<Int>, range: ClosedRange<Double>, signed: Bool) -> some View {

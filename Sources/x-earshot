@@ -2,6 +2,9 @@
 set -eu
 resources="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 python="${X_EARSHOT_PYTHON:-}"
+if [ -z "$python" ] && [ -x "$resources/Runtime/bin/python3.14" ]; then
+    python="$resources/Runtime/bin/python3.14"
+fi
 if [ -z "$python" ]; then
     for candidate in /opt/homebrew/opt/python@3.14/bin/python3.14 /usr/local/opt/python@3.14/bin/python3.14; do
         if [ -x "$candidate" ]; then
