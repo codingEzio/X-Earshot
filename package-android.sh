@@ -40,6 +40,7 @@ def replace(path, original, replacement):
 app = checkout / "app"
 res = app / "src/main/res"
 replace(app / "build.gradle.kts", 'applicationId = "dev.earshot"', 'applicationId = "io.github.codingezio.xearshot"')
+replace(app / "build.gradle.kts", 'signingConfig = signingConfigs.findByName("fossRelease")', 'signingConfig = signingConfigs.getByName("debug")')
 replace(app / "build.gradle.kts", 'applicationIdSuffix = ".github"', '// Keep the X-Earshot application ID for this build.')
 replace(app / "build.gradle.kts", 'localeFilters += listOf("en")', 'localeFilters += listOf("en", "zh-rCN", "zh-rTW")')
 replace(app / "build.gradle.kts", 'versionCode = 11', 'versionCode = 12')
@@ -69,8 +70,8 @@ PY
 
 (
     cd "$checkout"
-    sh gradlew --no-daemon --max-workers=3 :app:assembleFossDebug
+    sh gradlew --no-daemon --max-workers=3 :app:assembleFossRelease
 )
-install -m 644 "$checkout/app/build/outputs/apk/foss/debug/app-foss-debug.apk" \
+install -m 644 "$checkout/app/build/outputs/apk/foss/release/app-foss-release.apk" \
     "$root/build/X-Earshot-1.1.0-Android-preview.apk"
 shasum -a 256 "$root/build/X-Earshot-1.1.0-Android-preview.apk"
