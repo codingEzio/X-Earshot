@@ -47,13 +47,15 @@ A listening mode or EQ change takes effect on the headphones. A second device ca
 
 X-Earshot for Android is based on [Earshot 0.9.1](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1). The preview APK uses its own package ID and can coexist with upstream Earshot. Use a single controller at a time for the headset's control connection. Android works independently of the Mac app.
 
+Open **Logs** for timestamped Bluetooth events. Media codec changes, call audio, and connection errors use distinct colors. Pause and resume the current recording, or stop and restart while retaining earlier logs.
+
 The Android preview includes English and Simplified and Traditional Chinese for the main connection, listening-mode, noise and EQ screens. Other screens and headset-supplied preset names can still appear in English. On supported Android versions, select the app language in Settings → Apps → X-Earshot → Language.
 
 Build the preview with JDK 17+, Python 3, Android SDK 37 and `ANDROID_HOME` configured:
 
 ```sh
 ./package-android.sh
-adb install build/X-Earshot-1.1.0-Android-preview.apk
+adb install build/X-Earshot-1.2.0-Android-preview.apk
 ```
 
 The script verifies the upstream source archive and builds a Gradle debug-signed preview. You can also [download the original upstream APK](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1).

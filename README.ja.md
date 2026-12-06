@@ -14,4 +14,6 @@ Xcode Command Line ToolsとHomebrewの `uv`、`librsvg` を導入してから `.
 
 [Earshot 0.9.1](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1) がベースです。プレビューAPKは別のアプリIDで、元のEarshotと併用できます。ヘッドホンの操作には一度に一方のアプリを使ってください。接続、モード、ノイズキャンセリング、EQの主な画面は英語と簡体字・繁体字中国語に対応しています。
 
+**Logs** で Bluetooth イベントの時刻を確認できます。メディアコーデック、通話音声、接続エラーは色で区別されます。ログを保持したまま一時停止、再開、停止、新規記録ができます。
+
 JDK 17以降、Python 3、Android SDK 37を準備し、`./package-android.sh` を実行すると `build/` にデバッグ署名のAPKが生成されます。CLIなどの詳細は[英語版ガイド](README.md)を参照してください。本プロジェクトは [GPL-3.0-only](LICENSE)、[Androidの上流プロジェクト](android/LICENSE-Earshot.txt)はMITライセンスです。

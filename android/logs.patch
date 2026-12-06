@@ -1,0 +1,690 @@
+diff --git a/app/src/main/kotlin/dev/earshot/bt/BtTimeline.kt b/app/src/main/kotlin/dev/earshot/bt/BtTimeline.kt
+index 47ae815..73862c1 100644
+--- a/app/src/main/kotlin/dev/earshot/bt/BtTimeline.kt
++++ b/app/src/main/kotlin/dev/earshot/bt/BtTimeline.kt
+@@ -25,6 +25,8 @@ enum class TimelineKind {
+
+     /** The call codec (narrowband CVSD, wideband mSBC, super-wideband LC3), Android 17.2+. */
+     CALL_CODEC,
++    CALL_AUDIO_UP,
++    CALL_AUDIO_DOWN,
+ }
+
+ /** One line of the diagnostics timeline. Addresses only, never names: the log stays free of personal data. */
+@@ -81,7 +83,8 @@ object BtTimeline {
+     private fun contradicts(earlier: TimelineEvent, event: TimelineEvent): Boolean {
+         val pair = setOf(earlier.kind, event.kind)
+         return when (pair) {
+-            setOf(TimelineKind.LINK_UP, TimelineKind.LINK_DOWN) -> true
++            setOf(TimelineKind.LINK_UP, TimelineKind.LINK_DOWN),
++            setOf(TimelineKind.CALL_AUDIO_UP, TimelineKind.CALL_AUDIO_DOWN) -> true
+             setOf(TimelineKind.PROFILE_UP, TimelineKind.PROFILE_DOWN) -> profileOf(earlier) == profileOf(event)
+             else -> false
+         }
+@@ -179,6 +182,8 @@ object BtTimeline {
+             TimelineKind.ENCRYPTION -> "Encryption"
+             TimelineKind.CODEC -> "Music codec"
+             TimelineKind.CALL_CODEC -> "Call codec"
++            TimelineKind.CALL_AUDIO_UP -> "Bluetooth call audio started (SCO)"
++            TimelineKind.CALL_AUDIO_DOWN -> "Bluetooth call audio ended (SCO)"
+         }
+         return if (event.detail.isBlank()) what else "$what: ${event.detail}"
+     }
+diff --git a/app/src/main/kotlin/dev/earshot/bt/TimelineRecorder.kt b/app/src/main/kotlin/dev/earshot/bt/TimelineRecorder.kt
+index 6670369..41ae198 100644
+--- a/app/src/main/kotlin/dev/earshot/bt/TimelineRecorder.kt
++++ b/app/src/main/kotlin/dev/earshot/bt/TimelineRecorder.kt
+@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.suspendCancellableCoroutine
+ import kotlinx.coroutines.withTimeoutOrNull
+ import kotlin.coroutines.resume
+@@ -45,7 +47,40 @@ class TimelineRecorder(
+     private val scope: CoroutineScope,
+     private val prefs: DevicePrefs,
+ ) {
+-    private val serial = Dispatchers.Default.limitedParallelism(1)
++    private val serial = Dispatchers.IO.limitedParallelism(1)
++    private val capturePrefs = context.getSharedPreferences("timeline_capture", Context.MODE_PRIVATE)
++    private val _capture = MutableStateFlow(
++        TimelineCapture(
++            mode = CaptureMode.entries.find { it.name == capturePrefs.getString("mode", null) }
++                ?: CaptureMode.RECORDING,
++            startedAt = capturePrefs.getLong("started_at", 0),
++            resumedAt = capturePrefs.getLong("resumed_at", 0),
++        ),
++    )
++    val capture = _capture.asStateFlow()
++
++    fun setCapture(mode: CaptureMode) = scope.launch(serial) {
++        val current = _capture.value
++        if (mode == current.mode) return@launch
++        val now = System.currentTimeMillis()
++        val next = current.copy(
++            mode = mode,
++            startedAt = if (current.mode == CaptureMode.STOPPED) now else current.startedAt,
++            resumedAt = if (mode == CaptureMode.RECORDING) now else current.resumedAt,
++            revision = current.revision + 1,
++            saveFailed = false,
++        )
++        val saved = capturePrefs.edit()
++            .putString("mode", mode.name)
++            .putLong("started_at", next.startedAt)
++            .putLong("resumed_at", next.resumedAt)
++            .commit()
++        if (saved) recent.clear()
++        _capture.value = if (saved) next else current.copy(saveFailed = true)
++    }
++
++    private fun isRecording(revision: Long): Boolean =
++        _capture.value.let { it.mode == CaptureMode.RECORDING && it.revision == revision }
+
+     private val receiver = object : BroadcastReceiver() {
+         override fun onReceive(c: Context, intent: Intent) {
+@@ -82,6 +117,9 @@ class TimelineRecorder(
+     // The Android 17 reason extras are plain strings; older versions just don't send them.
+     @SuppressLint("InlinedApi")
+     private fun handle(intent: Intent): Job? {
++        val capture = _capture.value
++        if (capture.mode != CaptureMode.RECORDING) return null
++        val revision = capture.revision
+         val device = deviceFrom(intent) ?: return null
+         val now = System.currentTimeMillis()
+         val event: TimelineEvent = when (intent.action) {
+@@ -94,14 +132,23 @@ class TimelineRecorder(
+             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> profile(now, device, intent, "A2DP", BluetoothA2dp.EXTRA_DISCONNECTED_REASON) ?: return null
+             BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                 val e = profile(now, device, intent, "HFP", BluetoothHeadset.EXTRA_DISCONNECTED_REASON) ?: return null
+-                if (e.kind == TimelineKind.PROFILE_UP) scheduleCallCodec(device, CALL_CODEC_SETTLE_MS)
++                if (e.kind == TimelineKind.PROFILE_UP) scheduleCallCodec(device, CALL_CODEC_SETTLE_MS, revision)
+                 e
+             }
+             DeviceFinder.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED -> profile(now, device, intent, "LE Audio", reasonExtra = null) ?: return null
+             BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED -> {
+-                // Call audio (SCO) up: the codec for this call is settled by now.
+-                if (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothHeadset.STATE_AUDIO_CONNECTED) scheduleCallCodec(device, 0)
+-                return null
++                val kind = when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
++                    BluetoothHeadset.STATE_AUDIO_CONNECTED -> {
++                        scheduleCallCodec(device, 0, revision)
++                        TimelineKind.CALL_AUDIO_UP
++                    }
++                    BluetoothHeadset.STATE_AUDIO_DISCONNECTED -> {
++                        if (intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1) != BluetoothHeadset.STATE_AUDIO_CONNECTED) return null
++                        TimelineKind.CALL_AUDIO_DOWN
++                    }
++                    else -> return null
++                }
++                TimelineEvent(now, device.address, kind)
+             }
+             BluetoothDevice.ACTION_BOND_STATE_CHANGED -> when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)) {
+                 BluetoothDevice.BOND_BONDED -> TimelineEvent(now, device.address, TimelineKind.BONDED)
+@@ -128,7 +175,7 @@ class TimelineRecorder(
+             ACTION_CODEC_CONFIG_CHANGED -> codec(now, device, intent) ?: return null
+             else -> return null
+         }
+-        return record(device, event)
++        return record(device, event, revision)
+     }
+
+     // EXTRA_TRANSPORT is a plain string (Android 13); without it the link counts as classic.
+@@ -172,21 +219,23 @@ class TimelineRecorder(
+
+     // No LogRing line: the connection report has its own history section, filtered to the saved
+     // headphones, and the log would carry other people's headsets into a report posted publicly.
+-    private fun record(device: BluetoothDevice, event: TimelineEvent): Job = scope.launch(serial) {
+-        if (!isHeadset(device)) return@launch
++    private fun record(device: BluetoothDevice, event: TimelineEvent, revision: Long): Job = scope.launch(serial) {
++        if (!isRecording(revision) || !isHeadset(device) || !isRecording(revision)) return@launch
+         while (recent.isNotEmpty() && event.timeMs - recent.first().timeMs > BtTimeline.REPEAT_WINDOW_MS) recent.removeFirst()
+         if (BtTimeline.isRepeat(recent.toList(), event)) return@launch
+-        if (BtTimeline.isUnchanged(store.events.value + recent, event)) return@launch
++        val history = store.events.value.takeLastWhile { it.timeMs >= _capture.value.resumedAt }
++        if (BtTimeline.isUnchanged(history + recent, event)) return@launch
+         recent.addLast(event)
+         store.record(event).await()
+     }
+
+-    private fun scheduleCallCodec(device: BluetoothDevice, delayMs: Long) {
++    private fun scheduleCallCodec(device: BluetoothDevice, delayMs: Long, revision: Long) {
+         if (Build.VERSION.SDK_INT < API_37) return
+         scope.launch(serial) {
+             if (delayMs > 0) delay(delayMs)
++            if (!isRecording(revision)) return@launch
+             val label = callCodecLabel(device) ?: return@launch
+-            record(device, TimelineEvent(System.currentTimeMillis(), device.address, TimelineKind.CALL_CODEC, label))
++            record(device, TimelineEvent(System.currentTimeMillis(), device.address, TimelineKind.CALL_CODEC, label), revision)
+         }
+     }
+
+@@ -260,3 +309,13 @@ class TimelineRecorder(
+         const val EXTRA_CODEC_STATUS = "android.bluetooth.extra.CODEC_STATUS"
+     }
+ }
++
++enum class CaptureMode { RECORDING, PAUSED, STOPPED }
++
++data class TimelineCapture(
++    val mode: CaptureMode = CaptureMode.RECORDING,
++    val startedAt: Long = 0,
++    val resumedAt: Long = 0,
++    val revision: Long = 0,
++    val saveFailed: Boolean = false,
++)
+diff --git a/app/src/main/kotlin/dev/earshot/ui/EarshotApp.kt b/app/src/main/kotlin/dev/earshot/ui/EarshotApp.kt
+index 07a594c..c62c89d 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/EarshotApp.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/EarshotApp.kt
+@@ -222,7 +222,10 @@ fun EarshotRoot(tabRequests: StateFlow<NavRequest?>, onTabRequestHandled: () ->
+     // ---- Navigation --------------------------------------------------------------------------
+     val navController = rememberNavController()
+     val backStackEntry by navController.currentBackStackEntryAsState()
+-    val currentTab = Tab.forRoute(backStackEntry?.destination?.route)
++    val currentTab = when (val tab = Tab.forRoute(backStackEntry?.destination?.route)) {
++        Tab.SLEEP, Tab.TOOLS -> Tab.MORE
++        else -> tab
++    }
+     val gated = isOnboardingGate(hasBluetooth, status)
+
+     // The backdrop (Field's dot grid, Aurora's glows) is drawn once here, under everything; the sub-screen scaffolds stay transparent.
+@@ -236,7 +239,7 @@ fun EarshotRoot(tabRequests: StateFlow<NavRequest?>, onTabRequestHandled: () ->
+         bottomBar = {
+             if (!gated) {
+                 FieldNavigationBar {
+-                    Tab.entries.forEach { tab ->
++                    Tab.primary.forEach { tab ->
+                         val selected = tab == currentTab
+                         FieldNavigationBarItem(
+                             selected = selected,
+diff --git a/app/src/main/kotlin/dev/earshot/ui/common/Components.kt b/app/src/main/kotlin/dev/earshot/ui/common/Components.kt
+index b9243ed..1e81939 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/common/Components.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/common/Components.kt
+@@ -402,7 +402,7 @@ fun ConfirmDialog(
+ @Composable
+ fun SubScreenScaffold(
+     title: String,
+-    onBack: () -> Unit,
++    onBack: (() -> Unit)?,
+     modifier: Modifier = Modifier,
+     actions: @Composable () -> Unit = {},
+     content: @Composable (PaddingValues) -> Unit,
+@@ -413,7 +413,7 @@ fun SubScreenScaffold(
+             TopAppBar(
+                 title = { Text(title.legend(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                 navigationIcon = {
+-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
++                    if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                     }
+                 },
+diff --git a/app/src/main/kotlin/dev/earshot/ui/more/MoreScreen.kt b/app/src/main/kotlin/dev/earshot/ui/more/MoreScreen.kt
+index 24bb66b..a6057aa 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/more/MoreScreen.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/more/MoreScreen.kt
+@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.AutoAwesome
+ import androidx.compose.material.icons.filled.CheckCircle
++import androidx.compose.material.icons.filled.Bedtime
++import androidx.compose.material.icons.filled.Handyman
+ import androidx.compose.material.icons.filled.Info
+ import androidx.compose.material.icons.filled.SettingsBackupRestore
+ import androidx.compose.material.icons.filled.Timer
+@@ -63,6 +65,8 @@ fun MoreScreen(
+     onOpenPreferences: () -> Unit,
+     onOpenAbout: () -> Unit,
+     onOpenBackup: () -> Unit,
++    onOpenSleep: () -> Unit,
++    onOpenTools: () -> Unit,
+ ) {
+     val vm = earshotViewModel { SettingsViewModel(it.headphones, it.messenger) }
+     val state by vm.state.collectAsStateWithLifecycle()
+@@ -89,6 +93,8 @@ fun MoreScreen(
+         onOpenPreferences = onOpenPreferences,
+         onOpenAbout = onOpenAbout,
+         onOpenBackup = onOpenBackup,
++        onOpenSleep = onOpenSleep,
++        onOpenTools = onOpenTools,
+         restoredFrom = restored?.backupCreated,
+         onDismissRestored = {
+             restored = null
+@@ -126,6 +132,8 @@ fun MoreContent(
+     onOpenPreferences: () -> Unit,
+     onOpenAbout: () -> Unit,
+     onOpenBackup: () -> Unit = {},
++    onOpenSleep: (() -> Unit)? = null,
++    onOpenTools: (() -> Unit)? = null,
+     /** The backup's ISO creation time while the "Settings restored" line is due (blank when unknown), else null. */
+     restoredFrom: String? = null,
+     onDismissRestored: () -> Unit = {},
+@@ -149,6 +157,13 @@ fun MoreContent(
+     ) {
+         Text(stringResource(R.string.tab_more).legend(), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+
++        if (onOpenSleep != null && onOpenTools != null) {
++            Column {
++                NavRow(title = stringResource(R.string.timeline_sleep_entry), icon = Icons.Default.Bedtime, onClick = onOpenSleep)
++                NavRow(title = stringResource(R.string.tab_tools), icon = Icons.Default.Handyman, onClick = onOpenTools)
++            }
++        }
++
+         // A restore that finished without its manifest (the staging half cleaned up) has no date:
+         // the plain line then, as on the Backup screen, never "the backup made on ."
+         if (restoredFrom != null) InfoBanner(
+diff --git a/app/src/main/kotlin/dev/earshot/ui/nav/EarshotNavHost.kt b/app/src/main/kotlin/dev/earshot/ui/nav/EarshotNavHost.kt
+index 5eed166..61a50dc 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/nav/EarshotNavHost.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/nav/EarshotNavHost.kt
+@@ -118,7 +118,7 @@ fun EarshotNavHost(
+             composable(Routes.MIC_CHECK) { MicCheckScreen(onBack = navController::popBackStack) }
+             composable(Routes.LAB) { LabScreen(onBack = navController::popBackStack, onOpenTimeline = { navController.navigate(Routes.TIMELINE) }) }
+             composable(Routes.FIND) { FindScreen(onBack = navController::popBackStack) }
+-            composable(Routes.TIMELINE) { TimelineScreen(onBack = navController::popBackStack) }
++            composable(Routes.TIMELINE) { TimelineScreen() }
+             composable(Routes.SHORTCUTS_REMAPPER) {
+                 ShortcutsRemapperScreen(onBack = navController::popBackStack, onOpenDevices = { navController.navigate(Routes.DEVICES) })
+             }
+@@ -126,6 +126,8 @@ fun EarshotNavHost(
+             composable(Routes.MORE) {
+                 MoreScreen(
+                     contentPadding = tabPadding,
++                    onOpenSleep = { navController.navigate(Routes.SLEEP) },
++                    onOpenTools = { navController.navigate(Routes.TOOLS) },
+                     onOpenAutomations = { navController.navigate(Routes.AUTOMATIONS) },
+                     onOpenPreferences = { navController.navigate(Routes.PREFERENCES) },
+                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
+diff --git a/app/src/main/kotlin/dev/earshot/ui/nav/Routes.kt b/app/src/main/kotlin/dev/earshot/ui/nav/Routes.kt
+index b62b75c..370d587 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/nav/Routes.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/nav/Routes.kt
+@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.GraphicEq
+ import androidx.compose.material.icons.filled.Headphones
+ import androidx.compose.material.icons.filled.Handyman
+ import androidx.compose.material.icons.filled.MoreHoriz
++import androidx.compose.material.icons.automirrored.filled.List
++import androidx.compose.material.icons.automirrored.outlined.List
+ import androidx.compose.material.icons.outlined.Bedtime
+ import androidx.compose.material.icons.outlined.GraphicEq
+ import androidx.compose.material.icons.outlined.Headphones
+@@ -61,14 +63,19 @@ enum class Tab(
+ ) {
+     HOME(Routes.HOME, R.string.tab_home, Icons.Outlined.Headphones, Icons.Filled.Headphones),
+     SOUND(Routes.SOUND, R.string.tab_sound, Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq),
++    LOGS(Routes.TIMELINE, R.string.tab_logs, Icons.AutoMirrored.Outlined.List, Icons.AutoMirrored.Filled.List),
+     SLEEP(Routes.SLEEP, R.string.tab_sleep, Icons.Outlined.Bedtime, Icons.Filled.Bedtime),
+     TOOLS(Routes.TOOLS, R.string.tab_tools, Icons.Outlined.Handyman, Icons.Filled.Handyman),
+     MORE(Routes.MORE, R.string.tab_more, Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz),
+     ;
+
+     companion object {
++        val primary = listOf(HOME, SOUND, LOGS, MORE)
++
+         /** Maps the `dev.earshot.EXTRA_OPEN_TAB` intent extra (home/sound/sleep/tools/more) to a tab. */
+         fun fromExtra(value: String?): Tab? = entries.firstOrNull { it.route.equals(value, ignoreCase = true) }
+-        fun forRoute(route: String?): Tab? = entries.firstOrNull { route == it.route || route?.startsWith(it.route + "/") == true }
++        fun forRoute(route: String?): Tab? =
++            entries.firstOrNull { it.route == route }
++                ?: entries.firstOrNull { route?.startsWith(it.route + "/") == true }
+     }
+ }
+diff --git a/app/src/main/kotlin/dev/earshot/ui/tools/DiagnosticsReport.kt b/app/src/main/kotlin/dev/earshot/ui/tools/DiagnosticsReport.kt
+index ad6a3f1..4b49fdc 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/tools/DiagnosticsReport.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/tools/DiagnosticsReport.kt
+@@ -87,19 +87,20 @@ object DiagnosticsReport {
+      * reasons, lost pairings and codecs the log above may have scrolled past. Other headsets stay out.
+      */
+     private fun StringBuilder.appendTimeline(context: Context, address: String?) {
+-        appendLine("Bluetooth history (this phone, newest last):")
++        val container = context.applicationContext.appContainer
++        val capture = container.timeline.capture.value
++        appendLine("Bluetooth history (this phone, newest last; capture: ${capture.mode.name.lowercase(Locale.ROOT)}):")
+         if (address == null) {
+             appendLine("  (no saved headphones)")
+             return
+         }
+-        val container = context.applicationContext.appContainer
+         val twins = runCatching { DeviceFinder(context.applicationContext, container.devicePrefs).twinsOf(address).map { it.address } }.getOrDefault(emptyList())
+         val ours = (listOf(address) + twins).map { it.uppercase() }.toSet()
+         val events = runCatching { container.timeline.store.events.value }.getOrDefault(emptyList())
+             .filter { it.address.uppercase() in ours }
+             .takeLast(TIMELINE_LINES)
+         if (events.isEmpty()) appendLine("  (nothing recorded yet)")
+-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
++        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US)
+         events.forEach { e ->
+             val twin = if (e.address.equals(address, ignoreCase = true)) "" else " (LE twin)"
+             appendLine("  ${format.format(Date(e.timeMs))} ${BtTimeline.describe(e)}$twin")
+diff --git a/app/src/main/kotlin/dev/earshot/ui/tools/TimelineScreen.kt b/app/src/main/kotlin/dev/earshot/ui/tools/TimelineScreen.kt
+index b1b0b92..f8e9876 100644
+--- a/app/src/main/kotlin/dev/earshot/ui/tools/TimelineScreen.kt
++++ b/app/src/main/kotlin/dev/earshot/ui/tools/TimelineScreen.kt
+@@ -3,22 +3,23 @@ package dev.earshot.ui.tools
+ import android.annotation.SuppressLint
+ import android.bluetooth.BluetoothManager
+ import android.content.Context
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.lazy.LazyColumn
+-import androidx.compose.foundation.lazy.items
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.DeleteSweep
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Button
++import androidx.compose.material3.OutlinedButton
+ import androidx.compose.material3.Text
++import androidx.compose.foundation.text.selection.SelectionContainer
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -27,19 +28,21 @@ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import dev.earshot.R
+ import dev.earshot.appContainer
+-import dev.earshot.bt.BtTimeline
++import dev.earshot.bt.CaptureMode
++import dev.earshot.bt.TimelineCapture
+ import dev.earshot.bt.TimelineEvent
+ import dev.earshot.bt.TimelineKind
+ import dev.earshot.ui.common.ConfirmDialog
+ import dev.earshot.ui.common.EarshotPreview
+ import dev.earshot.ui.common.EmptyHint
+-import dev.earshot.ui.common.InfoBanner
+ import dev.earshot.ui.common.LightDarkPreview
+ import dev.earshot.ui.common.SectionHeading
+ import dev.earshot.ui.common.SubScreenScaffold
+@@ -51,27 +54,36 @@ import java.text.SimpleDateFormat
+ import java.util.Date
+ import java.util.Locale
+
+-/**
+- * Lab → Bluetooth history (roadmap F6, item 5): every headset's link, profile, pairing, encryption
+- * and codec changes on this phone, newest first, grouped by day. Names are looked up from the
+- * paired devices for display; the stored history holds addresses only.
+- */
++/** Bluetooth activity on this phone, newest first. */
+ @Composable
+-fun TimelineScreen(onBack: () -> Unit) {
++fun TimelineScreen() {
+     val context = LocalContext.current
+-    val container = context.appContainer
+-    val events by remember { container.timeline.store.events }.collectAsStateWithLifecycle()
++    val recorder = context.appContainer.timeline
++    val events by recorder.store.events.collectAsStateWithLifecycle()
++    val capture by recorder.capture.collectAsStateWithLifecycle()
+     // Looked up again whenever a new address appears (the list is capped, so its size can stay put).
+     val addresses = remember(events) { events.mapTo(HashSet()) { it.address.uppercase() } }
+     val names by produceState(emptyMap<String, String>(), addresses) {
+         value = withContext(Dispatchers.IO) { bondedNames(context) }
+     }
+-    TimelineContent(events = events, names = names, onBack = onBack, onClear = { container.timeline.store.clear() })
++    TimelineContent(
++        events = events,
++        names = names,
++        capture = capture,
++        onSetCapture = { recorder.setCapture(it) },
++        onClear = { recorder.store.clear() },
++    )
+ }
+
+ @Composable
+-fun TimelineContent(events: List<TimelineEvent>, names: Map<String, String>, onBack: () -> Unit, onClear: () -> Unit) {
+-    val newestFirst = remember(events) { events.asReversed() }
++private fun TimelineContent(
++    events: List<TimelineEvent>,
++    names: Map<String, String>,
++    capture: TimelineCapture = TimelineCapture(),
++    onSetCapture: (CaptureMode) -> Unit = {},
++    onClear: () -> Unit,
++) {
++    val newestFirst = remember(events) { events.withIndex().sortedByDescending { it.value.timeMs } }
+     val day = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+     val time = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+     // Clearing deletes the stored history for good, and it is what a connection bug report and
+@@ -79,27 +91,38 @@ fun TimelineContent(events: List<TimelineEvent>, names: Map<String, String>, onB
+     var confirmClear by rememberSaveable { mutableStateOf(false) }
+     SubScreenScaffold(
+         title = stringResource(R.string.timeline_title),
+-        onBack = onBack,
++        onBack = null,
+         actions = {
+             IconButton(onClick = { confirmClear = true }, enabled = events.isNotEmpty()) {
+                 Icon(Icons.Default.DeleteSweep, contentDescription = stringResource(R.string.timeline_clear))
+             }
+         },
+     ) { padding ->
+-        LazyColumn(
+-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+-            verticalArrangement = Arrangement.spacedBy(6.dp),
+-        ) {
+-            item { InfoBanner(stringResource(R.string.timeline_intro)) }
+-            if (newestFirst.isEmpty()) item { EmptyHint(stringResource(R.string.timeline_empty)) }
+-            var lastDay: String? = null
+-            newestFirst.forEach { e ->
+-                val d = day.format(Date(e.timeMs))
+-                if (d != lastDay) {
+-                    lastDay = d
+-                    item(key = "day-$d-${e.timeMs}") { SectionHeading(d, modifier = Modifier.padding(top = 8.dp)) }
++        Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
++            CaptureControls(capture, onSetCapture)
++            LazyColumn(
++                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
++                verticalArrangement = Arrangement.spacedBy(6.dp),
++            ) {
++                if (newestFirst.isEmpty()) item { EmptyHint(stringResource(R.string.timeline_empty)) }
++                var lastDay: String? = null
++                var olderSession = false
++                newestFirst.forEach { (index, event) ->
++                    if (!olderSession && event.timeMs < capture.startedAt) {
++                        olderSession = true
++                        lastDay = null
++                        item(key = "earlier") { SectionHeading(stringResource(R.string.timeline_earlier)) }
++                    }
++                    val date = Date(event.timeMs)
++                    val label = day.format(date)
++                    if (label != lastDay) {
++                        lastDay = label
++                        item(key = "day-$label-$olderSession") { SectionHeading(label, modifier = Modifier.padding(top = 8.dp)) }
++                    }
++                    item(key = "event-${event.timeMs}-${event.address}-${event.kind}-$index") {
++                        TimelineRow(event, names[event.address.uppercase()], time.format(date))
++                    }
+                 }
+-                item(key = "${e.timeMs}-${e.address}-${e.kind}-${e.detail}") { TimelineRow(e, names[e.address.uppercase()] ?: e.address, time.format(Date(e.timeMs))) }
+             }
+         }
+     }
+@@ -126,19 +149,75 @@ private fun bondedNames(context: Context): Map<String, String> = runCatching {
+ }.getOrDefault(emptyMap())
+
+ @Composable
+-private fun TimelineRow(event: TimelineEvent, name: String, time: String) {
+-    val problem = event.kind == TimelineKind.KEY_MISSING ||
+-        (event.kind == TimelineKind.PROFILE_DOWN && event.detail.contains(','))
+-    Row(Modifier.fillMaxWidth()) {
+-        Text(time, style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
+-        Spacer(Modifier.width(12.dp))
+-        Column(Modifier.weight(1f)) {
+-            Text(
+-                BtTimeline.describe(event),
+-                style = MaterialTheme.typography.bodyMedium,
+-                color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+-            )
+-            Text(name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++private fun CaptureControls(capture: TimelineCapture, onSetCapture: (CaptureMode) -> Unit) {
++    val colors = MaterialTheme.colorScheme
++    val (status, color) = when (capture.mode) {
++        CaptureMode.RECORDING -> R.string.timeline_recording to colors.primary
++        CaptureMode.PAUSED -> R.string.timeline_paused to colors.tertiary
++        CaptureMode.STOPPED -> R.string.timeline_stopped to colors.onSurfaceVariant
++    }
++    Text(stringResource(status), color = color, style = MaterialTheme.typography.titleMedium)
++    Text(stringResource(R.string.timeline_intro), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++        val (label, target) = when (capture.mode) {
++            CaptureMode.RECORDING -> R.string.timeline_pause to CaptureMode.PAUSED
++            CaptureMode.PAUSED -> R.string.timeline_resume to CaptureMode.RECORDING
++            CaptureMode.STOPPED -> R.string.timeline_restart to CaptureMode.RECORDING
++        }
++        Button(onClick = { onSetCapture(target) }) { Text(stringResource(label)) }
++        if (capture.mode != CaptureMode.STOPPED) {
++            OutlinedButton(onClick = { onSetCapture(CaptureMode.STOPPED) }) {
++                Text(stringResource(R.string.timeline_stop))
++            }
++        }
++    }
++    if (capture.saveFailed) {
++        Text(stringResource(R.string.timeline_save_failed), color = colors.error)
++    }
++}
++
++private val callAudioKinds = setOf(TimelineKind.CALL_AUDIO_UP, TimelineKind.CALL_AUDIO_DOWN, TimelineKind.CALL_CODEC)
++
++@Composable
++private fun TimelineRow(event: TimelineEvent, name: String?, time: String) {
++    val colors = MaterialTheme.colorScheme
++    val label = when (event.kind) {
++        TimelineKind.LINK_UP -> R.string.timeline_connected
++        TimelineKind.LINK_DOWN -> R.string.timeline_disconnected
++        TimelineKind.PROFILE_UP -> R.string.timeline_profile_up
++        TimelineKind.PROFILE_DOWN -> R.string.timeline_profile_down
++        TimelineKind.BONDED -> R.string.timeline_paired
++        TimelineKind.UNBONDED -> R.string.timeline_unpaired
++        TimelineKind.ENCRYPTION -> R.string.timeline_encryption
++        TimelineKind.KEY_MISSING -> R.string.timeline_key_missing
++        TimelineKind.CODEC -> R.string.timeline_music_codec
++        TimelineKind.CALL_AUDIO_UP -> R.string.timeline_call_up
++        TimelineKind.CALL_AUDIO_DOWN -> R.string.timeline_call_down
++        TimelineKind.CALL_CODEC -> R.string.timeline_call_codec
++    }
++    val (foreground, background) = when {
++        event.kind == TimelineKind.KEY_MISSING ||
++            (event.kind == TimelineKind.PROFILE_DOWN && event.detail.contains(',')) ->
++            colors.onErrorContainer to colors.errorContainer
++        event.kind == TimelineKind.CODEC ->
++            if (colors.surface.luminance() < 0.3f) Color(0xFFCCF7ED) to Color(0xFF13483F)
++            else Color(0xFF123E35) to Color(0xFFDCF4EB)
++        event.kind in callAudioKinds -> colors.onTertiaryContainer to colors.tertiaryContainer
++        else -> colors.onSurface to colors.surfaceContainer
++    }
++    SelectionContainer {
++        Row(
++            modifier = Modifier.fillMaxWidth().background(background, MaterialTheme.shapes.small).padding(10.dp),
++            horizontalArrangement = Arrangement.spacedBy(12.dp),
++        ) {
++            Text(time, style = MaterialTheme.typography.bodySmall, fontFamily = JetBrainsMono, color = foreground)
++            Column(Modifier.weight(1f)) {
++                Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = foreground)
++                if (event.detail.isNotBlank()) {
++                    Text(event.detail, style = MaterialTheme.typography.bodyMedium, color = foreground)
++                }
++                Text(name ?: stringResource(R.string.timeline_unknown_headset), style = MaterialTheme.typography.bodySmall, color = foreground)
++            }
+         }
+     }
+ }
+@@ -158,7 +237,6 @@ private fun TimelinePreview() = EarshotPreview {
+             TimelineEvent(now - 59_000, a, TimelineKind.LINK_DOWN),
+         ),
+         names = mapOf(a to "Bose QC Ultra 2 HP"),
+-        onBack = {},
+         onClear = {},
+     )
+ }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index d7d448b..20a39cf 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -204,13 +204,13 @@
+
+     <!-- Sound -->
+     <string name="sound_headphone_eq">Headphone EQ</string>
+-    <string name="sound_headphone_eq_subtitle">The three bands inside the headphones. Applies to every source.</string>
++    <string name="sound_headphone_eq_subtitle">Headphone EQ for every source.</string>
+     <string name="sound_bass">Bass</string>
+     <string name="sound_mid">Mid</string>
+     <string name="sound_treble">Treble</string>
+     <string name="sound_pro_eq">Pro EQ</string>
+     <string name="sound_pro_eq_enable">Enable Pro EQ</string>
+-    <string name="sound_pro_eq_subtitle">Phone-side equaliser for apps that share their audio session</string>
++    <string name="sound_pro_eq_subtitle">Phone EQ for supported apps.</string>
+     <string name="sound_pro_eq_unavailable">This phone can\'t create the audio effect Pro EQ needs.</string>
+     <string name="sound_pro_eq_attached">Active on %1$d audio session(s)</string>
+     <string name="sound_pro_eq_waiting">On — waiting for an app to start playing</string>
+@@ -276,11 +276,11 @@
+     <string name="find_right">Right</string>
+     <string name="find_ring">Play sound</string>
+     <string name="find_hint">Can\'t hear it? Raise the media volume. Android\'s Mono audio and Audio balance settings (Accessibility) can move the sound to both sides, and an earbud in its closed case is usually switched off.</string>
+-    <string name="timeline_title">Bluetooth history</string>
+-    <string name="timeline_intro">What happened to your headsets\' Bluetooth connections, recorded on this phone only and never sent anywhere. Connections and disconnections are always recorded; call (hands-free) connections, pairing, encryption and codec changes only while Earshot is running.</string>
+-    <string name="timeline_empty">Nothing recorded yet. Connect a headset and its history starts here.</string>
+-    <string name="timeline_clear">Clear history</string>
+-    <string name="timeline_clear_text">Every recorded event is deleted from this phone.</string>
++    <string name="timeline_title">Bluetooth logs</string>
++    <string name="timeline_intro">Saved on this phone. Some events require X-Earshot to be running.</string>
++    <string name="timeline_empty">No Bluetooth events yet.</string>
++    <string name="timeline_clear">Clear logs</string>
++    <string name="timeline_clear_text">Delete all Bluetooth events saved on this phone?</string>
+     <string name="tools_lab_subtitle">Protocol explorer (scanner reads only)</string>
+     <string name="disconnected_body_skullcandy">Close the Skullcandy app, then tap Connect. Only one app at a time can use the headphones\' control connection.</string>
+     <string name="disconnected_body_held">Close the %1$s app, then tap Connect. Only one app at a time can use the headphones\' control channel. Music and calls keep working meanwhile.</string>
+@@ -605,7 +605,7 @@
+     <string name="settings_touch_controls_subtitle_buds">Taps and swipes on the earbuds</string>
+     <string name="settings_rename_buds">Rename earbuds</string>
+     <string name="settings_power_off_confirm_buds">Turn the earbuds off? Put them back in the case, or press their button, to turn them on again.</string>
+-    <string name="sound_headphone_eq_subtitle_buds">The three bands inside the earbuds. Applies to every source.</string>
++    <string name="sound_headphone_eq_subtitle_buds">Earbud EQ for every source.</string>
+
+     <!-- 0.4.0: auto-off and device info -->
+     <string name="settings_auto_off">Auto-off</string>
+@@ -810,4 +810,28 @@
+     <string name="memo_note_headset_stopped">Stopped from the headset.</string>
+     <string name="memo_spoken_saved">Saved</string>
+     <string name="memo_too_short">Voice memo too short, not saved</string>
++    <string name="tab_logs">Logs</string>
++    <string name="timeline_sleep_entry">Sleep</string>
++    <string name="timeline_recording">Recording</string>
++    <string name="timeline_paused">Paused</string>
++    <string name="timeline_stopped">Stopped</string>
++    <string name="timeline_pause">Pause</string>
++    <string name="timeline_resume">Resume</string>
++    <string name="timeline_stop">Stop</string>
++    <string name="timeline_restart">Restart</string>
++    <string name="timeline_save_failed">Could not save recording status. Try again.</string>
++    <string name="timeline_earlier">Earlier logs</string>
++    <string name="timeline_unknown_headset">Unknown headset</string>
++    <string name="timeline_connected">Connected</string>
++    <string name="timeline_disconnected">Disconnected</string>
++    <string name="timeline_profile_up">Profile connected</string>
++    <string name="timeline_profile_down">Profile disconnected</string>
++    <string name="timeline_paired">Paired</string>
++    <string name="timeline_unpaired">Unpaired</string>
++    <string name="timeline_key_missing">Pairing key missing</string>
++    <string name="timeline_encryption">Encryption</string>
++    <string name="timeline_music_codec">Media codec</string>
++    <string name="timeline_call_codec">Call codec</string>
++    <string name="timeline_call_up">Call audio started (SCO)</string>
++    <string name="timeline_call_down">Call audio ended (SCO)</string>
+ </resources>
