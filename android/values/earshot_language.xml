@@ -1,0 +1,4 @@
+<resources>
+    <string name="language_picker">Language · %1$s</string>
+    <string name="language_system">System language</string>
+</resources>

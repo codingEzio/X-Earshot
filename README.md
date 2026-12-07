@@ -49,13 +49,15 @@ X-Earshot for Android is based on [Earshot 0.9.1](https://github.com/HellzYeahh/
 
 Open **Logs** for timestamped Bluetooth events. Media codec changes, call audio, and connection errors use distinct colors. Pause and resume the current recording, or stop and restart while retaining earlier logs.
 
-The Android preview includes English and Simplified and Traditional Chinese for the main connection, listening-mode, noise and EQ screens. Other screens and headset-supplied preset names can still appear in English. On supported Android versions, select the app language in Settings → Apps → X-Earshot → Language.
+Choose Simplified Chinese, Traditional Chinese, English, or the system language on the setup screen or under **More → App preferences → Language**. Simplified Chinese is the initial default. The two Chinese translations cover setup, preferences, and core controls. Some advanced screens and headset-supplied names still use English. On Android 13 and later, the selection also appears in Android's per-app language settings.
+
+Aurora is the default when no appearance is saved. Choose Aurora, Field, or system colors in **App preferences → Appearance**. See the [Android theme guide](android/THEMING.md) for the editable Compose files.
 
 Build the preview with JDK 17+, Python 3, Android SDK 37 and `ANDROID_HOME` configured:
 
 ```sh
 ./package-android.sh
-adb install build/X-Earshot-1.2.1-Android-preview.apk
+adb install build/X-Earshot-1.3.0-Android-preview.apk
 ```
 
 The script verifies the upstream source archive and builds a Gradle debug-signed preview. You can also [download the original upstream APK](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1).
