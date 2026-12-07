@@ -57,7 +57,7 @@ Build the preview with JDK 17+, Python 3, Android SDK 37 and `ANDROID_HOME` conf
 
 ```sh
 ./package-android.sh
-adb install build/X-Earshot-1.3.0-Android-preview.apk
+adb install build/X-Earshot-1.3.1-Android-preview.apk
 ```
 
 The script verifies the upstream source archive and builds a Gradle debug-signed preview. You can also [download the original upstream APK](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1).

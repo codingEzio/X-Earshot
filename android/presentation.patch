@@ -37,7 +37,7 @@ index cd240b2..156cf6e 100644
      private val tabRequests = MutableStateFlow<NavRequest?>(null)
 
 +    override fun attachBaseContext(newBase: Context) {
-+        super.attachBaseContext(AppLanguage.wrapLegacy(newBase))
++        super.attachBaseContext(AppLanguage.wrapActivity(newBase))
 +    }
 +
      override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +74,7 @@ index fa74ebd..6638ae6 100644
   */
  class AlarmActivity : ComponentActivity() {
 +    override fun attachBaseContext(newBase: Context) {
-+        super.attachBaseContext(AppLanguage.wrapLegacy(newBase))
++        super.attachBaseContext(AppLanguage.wrapActivity(newBase))
 +    }
 +
      override fun onCreate(savedInstanceState: Bundle?) {

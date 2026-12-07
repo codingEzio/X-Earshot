@@ -23,6 +23,6 @@ Use the existing semantic colors and touch targets. Check the tab bar and
 preferences in light and dark mode with Chinese and English labels.
 
 From the repo root, run `./package-android.sh` to build
-`build/X-Earshot-1.3.0-Android-preview.apk`. An existing preview can be updated
+`build/X-Earshot-1.3.1-Android-preview.apk`. An existing preview can be updated
 in place with the same debug signing key. On the phone, open **More → App
 preferences**, choose **Aurora**, and check navigation and language switching.

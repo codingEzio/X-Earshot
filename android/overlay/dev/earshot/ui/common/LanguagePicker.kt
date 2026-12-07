@@ -20,7 +20,7 @@ import dev.earshot.AppLanguage
 import dev.earshot.R
 import java.util.Locale
 
-private val languages = listOf("zh-Hans" to "简体中文", "zh-Hant" to "繁體中文", "en" to "English")
+private val languages = listOf("zh-CN" to "简体中文", "zh-TW" to "繁體中文", "en" to "English")
 
 @Composable
 internal fun LanguagePicker(modifier: Modifier = Modifier) {
@@ -32,7 +32,7 @@ internal fun LanguagePicker(modifier: Modifier = Modifier) {
         when (locale.language) {
             "zh" -> if (locale.script == "Hant" ||
                 (locale.script.isEmpty() && locale.country in setOf("TW", "HK", "MO"))
-            ) "zh-Hant" else "zh-Hans"
+            ) "zh-TW" else "zh-CN"
             "en" -> "en"
             else -> tag
         }

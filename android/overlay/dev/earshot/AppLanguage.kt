@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.LocaleList
 
 internal object AppLanguage {
-    const val DEFAULT = "zh-Hans"
+    const val DEFAULT = "zh-CN"
 
     private fun preferences(context: Context) =
         context.createDeviceProtectedStorageContext().getSharedPreferences("app_language", Context.MODE_PRIVATE)
@@ -18,12 +18,17 @@ internal object AppLanguage {
     fun initialize(context: Context) {
         if (Build.VERSION.SDK_INT < 33) return
         val preferences = preferences(context)
-        if (preferences.getBoolean("platform_initialized", false)) return
+        val initialized = preferences.getBoolean("platform_initialized", false)
         val manager = manager(context)
-        if (manager.applicationLocales.isEmpty) {
-            manager.applicationLocales = LocaleList.forLanguageTags(preferences.getString("locale", DEFAULT))
+        val tags = manager.applicationLocales.toLanguageTags()
+        val target = when {
+            tags == "zh-Hans" -> "zh-CN"
+            tags == "zh-Hant" -> "zh-TW"
+            tags.isEmpty() && !initialized -> preferences.getString("locale", DEFAULT)
+            else -> null
         }
-        preferences.edit().putBoolean("platform_initialized", true).apply()
+        if (target != null) manager.applicationLocales = LocaleList.forLanguageTags(target)
+        if (!initialized) preferences.edit().putBoolean("platform_initialized", true).apply()
     }
 
     fun selected(context: Context): String =
@@ -42,9 +47,14 @@ internal object AppLanguage {
 
     fun wrapLegacy(context: Context): Context {
         if (Build.VERSION.SDK_INT >= 33) return context
+        return wrapActivity(context)
+    }
+
+    // LocaleManager may persist the initial choice before the first activity receives it.
+    fun wrapActivity(context: Context): Context {
         val locales = LocaleList.forLanguageTags(selected(context))
-        if (locales.isEmpty) return context
-        val configuration = Configuration(context.resources.configuration).apply { setLocales(locales) }
+        if (locales.isEmpty || context.resources.configuration.locales[0] == locales[0]) return context
+        val configuration = Configuration().apply { setLocales(locales) }
         return context.createConfigurationContext(configuration)
     }
 }

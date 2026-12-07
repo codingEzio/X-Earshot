@@ -48,8 +48,8 @@ replace(app / "build.gradle.kts", 'applicationId = "dev.earshot"', 'applicationI
 replace(app / "build.gradle.kts", 'signingConfig = signingConfigs.findByName("fossRelease")', 'signingConfig = signingConfigs.getByName("debug")')
 replace(app / "build.gradle.kts", 'applicationIdSuffix = ".github"', '// Keep the X-Earshot application ID for this build.')
 replace(app / "build.gradle.kts", 'localeFilters += listOf("en")', 'localeFilters += listOf("en", "zh-rCN", "zh-rTW")')
-replace(app / "build.gradle.kts", 'versionCode = 11', 'versionCode = 15')
-replace(app / "build.gradle.kts", 'versionName = "0.9.1"', 'versionName = "1.3.0"')
+replace(app / "build.gradle.kts", 'versionCode = 11', 'versionCode = 16')
+replace(app / "build.gradle.kts", 'versionName = "0.9.1"', 'versionName = "1.3.1"')
 replace(app / "src/main/AndroidManifest.xml", '<application\n', '<application\n        android:localeConfig="@xml/x_earshot_locales"\n')
 strings = res / "values/strings.xml"
 replace(strings, '<string name="app_name">Earshot</string>', '<string name="app_name">X-Earshot</string>')
@@ -80,5 +80,5 @@ PY
     sh gradlew --no-daemon --max-workers=3 :app:assembleFossRelease
 )
 install -m 644 "$checkout/app/build/outputs/apk/foss/release/app-foss-release.apk" \
-    "$root/build/X-Earshot-1.3.0-Android-preview.apk"
-shasum -a 256 "$root/build/X-Earshot-1.3.0-Android-preview.apk"
+    "$root/build/X-Earshot-1.3.1-Android-preview.apk"
+shasum -a 256 "$root/build/X-Earshot-1.3.1-Android-preview.apk"
