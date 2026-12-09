@@ -61,7 +61,7 @@ cp -R Sources/Locales/*.lproj "$resources/"
 cp Sources/Info.plist "$app/Contents/Info.plist"
 cp Sources/control.py LICENSE THIRD-PARTY-pybmap.txt "$resources/"
 install -m 755 Sources/x-earshot "$resources/x-earshot"
-swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library Sources/BoseControls.swift -o "$app/Contents/MacOS/BoseControls"
+swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library Sources/Controls.swift Sources/BoseControls.swift -o "$app/Contents/MacOS/BoseControls"
 plutil -lint "$app/Contents/Info.plist"
 if [ -n "${X_EARSHOT_RUNTIME_ARCHIVE:-}" ]; then
     find "$runtime" -name __pycache__ -type d -prune -exec rm -rf {} +

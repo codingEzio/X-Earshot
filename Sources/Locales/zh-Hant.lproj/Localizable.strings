@@ -30,3 +30,13 @@
 "Connect one pair of QC Ultra Headphones (2nd Gen) in System Settings → Bluetooth." = "請在「系統設定 → 藍牙」中只連接一副 QC Ultra 二代耳機。";
 "Another X-Earshot request is in progress. Try again after it finishes." = "X-Earshot 正在處理另一項操作，請稍後再試。";
 "The headphones did not confirm that change. Refresh to check their current settings." = "耳機未確認這項變更。請重新整理以查看目前設定。";
+"Headphones" = "耳機";
+"Listening mode" = "聆聽模式";
+"Output volume" = "輸出音量";
+"High" = "高";
+"Low" = "低";
+"Off" = "關";
+"Other" = "其他";
+"Pair supported headphones in Bluetooth Settings." = "請在藍牙設定中配對支援的耳機。";
+"Connect one supported headset in Bluetooth Settings." = "請在藍牙設定中只連接一副支援的耳機。";
+"Could not set output volume. Refresh to retry." = "無法設定輸出音量。請重新整理後再試。";

@@ -30,3 +30,13 @@
 "Connect one pair of QC Ultra Headphones (2nd Gen) in System Settings → Bluetooth." = "시스템 설정 → Bluetooth에서 QC Ultra 헤드폰(2세대) 한 대만 연결하세요.";
 "Another X-Earshot request is in progress. Try again after it finishes." = "X-Earshot의 다른 작업이 끝난 후 다시 시도하세요.";
 "The headphones did not confirm that change. Refresh to check their current settings." = "헤드폰이 변경을 확인하지 않았습니다. 새로 고쳐 현재 설정을 확인하세요。";
+"Headphones" = "헤드폰";
+"Listening mode" = "청취 모드";
+"Output volume" = "출력 음량";
+"High" = "높음";
+"Low" = "낮음";
+"Off" = "끄기";
+"Other" = "기타";
+"Pair supported headphones in Bluetooth Settings." = "Bluetooth 설정에서 지원되는 헤드폰을 페어링하세요.";
+"Connect one supported headset in Bluetooth Settings." = "Bluetooth 설정에서 지원되는 헤드폰 한 대를 연결하세요.";
+"Could not set output volume. Refresh to retry." = "출력 음량을 설정할 수 없습니다. 새로 고침 후 다시 시도하세요.";

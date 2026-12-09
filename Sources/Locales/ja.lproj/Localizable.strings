@@ -30,3 +30,13 @@
 "Connect one pair of QC Ultra Headphones (2nd Gen) in System Settings → Bluetooth." = "システム設定のBluetoothでQC Ultra Headphones（第2世代）を1台だけ接続してください。";
 "Another X-Earshot request is in progress. Try again after it finishes." = "X-Earshotの処理が終わってからもう一度お試しください。";
 "The headphones did not confirm that change. Refresh to check their current settings." = "変更を確認できませんでした。更新して現在の設定を確認してください。";
+"Headphones" = "ヘッドホン";
+"Listening mode" = "リスニングモード";
+"Output volume" = "出力音量";
+"High" = "高";
+"Low" = "低";
+"Off" = "オフ";
+"Other" = "その他";
+"Pair supported headphones in Bluetooth Settings." = "Bluetooth設定で対応するヘッドホンをペアリングしてください。";
+"Connect one supported headset in Bluetooth Settings." = "Bluetooth設定で対応するヘッドホンを1台接続してください。";
+"Could not set output volume. Refresh to retry." = "出力音量を変更できませんでした。更新して再試行してください。";
