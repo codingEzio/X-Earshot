@@ -21,9 +21,10 @@ checkout="$staging/earshot-0.9.1"
 patch -d "$checkout" -p1 -F 0 -s < "$root/android/logs.patch"
 patch -d "$checkout" -p1 -F 0 -s < "$root/android/performance.patch"
 patch -d "$checkout" -p1 -F 0 -s < "$root/android/presentation.patch"
+patch -d "$checkout" -p1 -F 0 -s < "$root/android/controls.patch"
 cp -R "$root/android/overlay/." "$checkout/app/src/main/kotlin/"
 res="$checkout/app/src/main/res"
-cp android/values/earshot_language.xml "$res/values/"
+cp android/values/*.xml "$res/values/"
 cp -R android/values-zh-* "$res/"
 cp android/locales.xml "$res/xml/x_earshot_locales.xml"
 python3 - "$checkout" <<'PY'
@@ -48,8 +49,8 @@ replace(app / "build.gradle.kts", 'applicationId = "dev.earshot"', 'applicationI
 replace(app / "build.gradle.kts", 'signingConfig = signingConfigs.findByName("fossRelease")', 'signingConfig = signingConfigs.getByName("debug")')
 replace(app / "build.gradle.kts", 'applicationIdSuffix = ".github"', '// Keep the X-Earshot application ID for this build.')
 replace(app / "build.gradle.kts", 'localeFilters += listOf("en")', 'localeFilters += listOf("en", "zh-rCN", "zh-rTW")')
-replace(app / "build.gradle.kts", 'versionCode = 11', 'versionCode = 16')
-replace(app / "build.gradle.kts", 'versionName = "0.9.1"', 'versionName = "1.3.1"')
+replace(app / "build.gradle.kts", 'versionCode = 11', 'versionCode = 20')
+replace(app / "build.gradle.kts", 'versionName = "0.9.1"', 'versionName = "1.4.3"')
 replace(app / "src/main/AndroidManifest.xml", '<application\n', '<application\n        android:localeConfig="@xml/x_earshot_locales"\n')
 strings = res / "values/strings.xml"
 replace(strings, '<string name="app_name">Earshot</string>', '<string name="app_name">X-Earshot</string>')
@@ -80,5 +81,5 @@ PY
     sh gradlew --no-daemon --max-workers=3 :app:assembleFossRelease
 )
 install -m 644 "$checkout/app/build/outputs/apk/foss/release/app-foss-release.apk" \
-    "$root/build/X-Earshot-1.3.1-Android-preview.apk"
-shasum -a 256 "$root/build/X-Earshot-1.3.1-Android-preview.apk"
+    "$root/build/X-Earshot-1.4.3-Android-preview.apk"
+shasum -a 256 "$root/build/X-Earshot-1.4.3-Android-preview.apk"

@@ -197,4 +197,14 @@
     <string name="backup_restored">已從備份還原設定。</string>
     <string name="backup_restored_from">已從 %1$s 建立的備份還原設定。</string>
     <string name="backup_title">備份與還原</string>
+    <string name="controls_headphones">耳機</string>
+    <string name="controls_output_volume">媒體音量</string>
+    <string name="controls_high">高</string>
+    <string name="controls_low">低</string>
+    <string name="controls_off">關</string>
+    <string name="controls_limit_title">音量上限</string>
+    <string name="controls_percent">%1$d%%</string>
+    <string name="controls_warn_limit">較高音量可能損傷聽力。確定要把上限提高到 50% 以上嗎？</string>
+    <string name="controls_confirm_limit">再次確認將 Earshot 音量上限設為 %1$s？</string>
+    <string name="controls_battery">電量 %1$s</string>
 </resources>

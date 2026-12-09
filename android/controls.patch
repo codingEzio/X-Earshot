@@ -1,0 +1,69 @@
+--- a/app/src/main/kotlin/dev/earshot/service/QcUltra2Protocol.kt
++++ b/app/src/main/kotlin/dev/earshot/service/QcUltra2Protocol.kt
+@@ -450,7 +450,12 @@
+         r.get(QcUltra2.FIRMWARE_VERSION) { info = info.copy(firmwareVersion = ProductInfo.parseFirmwareVersion(it.payload).ifBlank { null }) }
+         r.get(QcUltra2.PRODUCT_NAME) { info = info.copy(productName = ProductInfo.parseString(it.payload).ifBlank { null }) }
+         r.get(QcUltra2.MAC_ADDRESS) { info = info.copy(bluetoothAddress = ProductInfo.parseMac(it.payload)) }
+-        return current.copy(info = info, modes = emptyList(), noise = null, capabilities = capabilities())
++        var state = current.copy(info = info, modes = emptyList(), currentModeIndex = null,
++            noise = null, capabilities = capabilities())
++        if (Qc35Noise.supports(model)) {
++            r.get(Qc35Noise.address) { state = Qc35Noise.read(state, it.payload) }
++        }
++        return state
+     }
+ 
+     /**
+@@ -552,6 +557,7 @@
+      * shows the mode's settings.
+      */
+     override suspend fun setMode(c: BmapRequester, current: HeadphoneState, index: Int): HeadphoneState {
++        if (Qc35Noise.supports(model)) return Qc35Noise.select(c, current, index)
+         requireDriven()
+         requireModes()
+         if (!CurrentMode.isSavedSlot(index)) throw HeadphoneCommandException("There is no listening mode in slot $index")
+--- a/app/src/main/kotlin/dev/earshot/extras/HeadphoneLabels.kt
++++ b/app/src/main/kotlin/dev/earshot/extras/HeadphoneLabels.kt
+@@ -25,6 +25,15 @@
+     fun displayName(state: HeadphoneState): String? =
+         state.info?.customName?.trim()?.takeIf { it.isNotEmpty() }
+             ?: state.connection.deviceName?.let(::stripLePrefix)?.takeIf { it.isNotEmpty() }
++
++    fun compactName(name: String): String {
++        val clean = stripLePrefix(name)
++        if (!Regex("""^(Bose\s+)?(?:Quiet\s*Comfort|QC)\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)) return clean
++        return clean.replace(Regex("""^Bose\s+""", RegexOption.IGNORE_CASE), "")
++            .replace(Regex("""^Quiet\s*Comfort""", RegexOption.IGNORE_CASE), "QC")
++            .replace(Regex("""\s+Headphones\b""", RegexOption.IGNORE_CASE), "")
++            .trim()
++    }
+ 
+     /** "QuietComfort Ultra Earbuds · 2nd Gen" (family + generation), else the model name, else null. */
+     fun modelLine(info: DeviceInfo?): String? {
+--- a/app/src/main/kotlin/dev/earshot/service/ServiceNotification.kt
++++ b/app/src/main/kotlin/dev/earshot/service/ServiceNotification.kt
+@@ -94,11 +94,8 @@
+     }
+ 
+     fun build(snapshot: Snapshot): Notification {
+-        val title = buildString {
+-            append(snapshot.deviceName?.takeIf { it.isNotBlank() }?.let(::shortName) ?: DEFAULT_NAME)
+-            (snapshot.batteryText ?: snapshot.batteryPercent?.let { "$it%" })?.let { append(" · ").append(it) }
+-            if (snapshot.isCharging == true) append(" ⚡")
+-        }
++        val title = snapshot.deviceName?.takeIf { it.isNotBlank() }?.let(HeadphoneLabels::compactName)
++            ?: DEFAULT_NAME
+         val text = when (snapshot.status) {
+             ConnectionStatus.CONNECTED -> connectedText(snapshot)
+             ConnectionStatus.CONNECTING -> "Connecting…"
+@@ -194,10 +191,6 @@
+         return PendingIntent.getForegroundService(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+     }
+ 
+-    /** "Bose QC Ultra Headphones" is too long next to a battery figure. */
+-    private fun shortName(name: String): String =
+-        name.replace(" Headphones", "", ignoreCase = true).trim().ifEmpty { DEFAULT_NAME }
+-
+     companion object {
+         const val CHANNEL_ID = "connection"
+         const val NOTIFICATION_ID = 1001

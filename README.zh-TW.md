@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-透過藍牙調整 Bose QuietComfort Ultra 第二代頭戴式耳機的降噪、通透與耳機內建三段 EQ。macOS 提供簡潔視窗與 CLI，Android 版可獨立使用。
+在系統藍牙中配對後，X-Earshot 依目前耳機的功能顯示模式、降噪強度與耳機等化器。QC35／QC35 II 提供高、低、關三段降噪。Ultra 第二代另有通透及三段 EQ。音量控制目前裝置的音訊輸出。macOS 提供視窗與 CLI，Android 版可獨立使用。
 
 ## macOS
 
@@ -14,6 +14,6 @@
 
 以 [Earshot 0.9.1](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1) 為基礎。X-Earshot 預覽版使用獨立套件 ID，可與原版並存。請一次使用一個 App 控制耳機。連線、聆聽模式、降噪與耳機 EQ 等常用介面支援繁中和簡中，其餘頁面與耳機回傳的預設名稱可能仍顯示英文。
 
-在 **記錄** 頁檢視帶時間的藍牙事件。媒體編碼、通話音訊和連線故障用不同顏色顯示。可暫停、繼續、停止和重新開始，舊記錄會保留。
+Android 版開啟即顯示單一控制面板。支援耳機等化器時，可在面板內開啟調整。
 
 設定 JDK 17+、Python 3 和 Android SDK 37 後，執行 `./package-android.sh` 在 `build/` 產生偵錯簽署的 APK。詳細依賴、CLI 和建置參數見[英文指南](README.md)。原始碼與原創圖示採 [GPL-3.0-only](LICENSE)，[Android 上游](android/LICENSE-Earshot.txt)保留 MIT 授權。

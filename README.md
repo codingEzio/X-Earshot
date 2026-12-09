@@ -2,7 +2,11 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-Control Bose QuietComfort Ultra Headphones (2nd Gen) from a small macOS app or the terminal. Switch between Quiet and Aware, set noise cancellation from 0 to 10, and adjust the headphone’s three-band equalizer. Each write is checked against the headphone’s response.
+Control headphones from a compact macOS and Android home screen. The connected headset determines which modes, noise levels and three-band EQ appear. Volume controls the host's current audio output.
+
+- Bose QC35 and QC35 II expose High, Low and Off. Off disables noise cancellation. These models do not expose microphone passthrough or headphone EQ.
+- Bose QC Ultra Headphones (2nd Gen) expose Quiet, Aware, adjustable noise cancellation and headphone EQ.
+- Other models use compatible drivers and reported capabilities. macOS uses the bundled Bose catalog, and Android uses the upstream headset drivers. Pair through system Bluetooth. Capability detection and control work locally.
 
 ## macOS
 
@@ -28,13 +32,15 @@ brew install python@3.14 uv librsvg
 open build/X-Earshot.app
 ```
 
-Pair the headphones in System Settings → Bluetooth and allow Bluetooth when macOS prompts. The app targets macOS 14 or later. Its headset support has been exercised on Apple silicon and the QC Ultra Headphones (2nd Gen). Other headphone models are outside the current device selector.
+Pair the headphones in System Settings → Bluetooth and allow Bluetooth when macOS prompts. The app targets macOS 14 or later. The app selects a single connected Bose headset with a driver in its bundled catalog. If several supported headsets are connected, disconnect the others in Bluetooth settings before refreshing.
 
 The app finds Homebrew Python 3.14 on Apple silicon and Intel. An alternate interpreter can be selected for both the build and the CLI with the absolute executable path in `X_EARSHOT_PYTHON`. A GUI launched from Finder uses its inherited environment.
 
 ```sh
 control=build/X-Earshot.app/Contents/Resources/x-earshot
 "$control" status
+"$control" anr low   # QC35 and QC35 II
+"$control" volume    # Read the current Mac output volume
 "$control" aware
 "$control" quiet
 "$control" noise 7
@@ -47,17 +53,13 @@ A listening mode or EQ change takes effect on the headphones. A second device ca
 
 X-Earshot for Android is based on [Earshot 0.9.1](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1). The preview APK uses its own package ID and can coexist with upstream Earshot. Use a single controller at a time for the headset's control connection. Android works independently of the Mac app.
 
-Open **Logs** for timestamped Bluetooth events. Media codec changes, call audio, and connection errors use distinct colors. Pause and resume the current recording, or stop and restart while retaining earlier logs.
-
-Choose Simplified Chinese, Traditional Chinese, English, or the system language on the setup screen or under **More → App preferences → Language**. Simplified Chinese is the initial default. The two Chinese translations cover setup, preferences, and core controls. Some advanced screens and headset-supplied names still use English. On Android 13 and later, the selection also appears in Android's per-app language settings.
-
-Aurora is the default when no appearance is saved. Choose Aurora, Field, or system colors in **App preferences → Appearance**. See the [Android theme guide](android/THEMING.md) for the editable Compose files.
+The Android app opens a single fixed control panel. Tap the headset name to switch paired devices. Earshot limits media-volume changes to 50% by default. Raising the limit above 50% requires two confirmations in the volume settings. EQ opens in a dialog when supported. Android’s per-app language settings are available on Android 13 or later.
 
 Build the preview with JDK 17+, Python 3, Android SDK 37 and `ANDROID_HOME` configured:
 
 ```sh
 ./package-android.sh
-adb install build/X-Earshot-1.3.1-Android-preview.apk
+adb install build/X-Earshot-1.4.3-Android-preview.apk
 ```
 
 The script verifies the upstream source archive and builds a Gradle debug-signed preview. You can also [download the original upstream APK](https://github.com/HellzYeahh/earshot/releases/tag/v0.9.1).
